@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Bad Omens — Noa Card</title>
+  <title>Bad Omens — Noah Card</title>
   <style>
     html, body {
       margin: 0;
@@ -812,9 +812,10 @@
       model.updateMatrixWorld(true);
     }
 
-    // --- Load Model ---
+    // --- Load Model (Noah_Card.glb с авто-фолбэком на Noa_Card.glb) ---
     const loader = new GLTFLoader();
-    loader.load('./Noa_Card.glb', (gltf) => {
+
+    function setupModel(gltf) {
       const model = gltf.scene;
 
       const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -892,7 +893,17 @@
       controls.update();
 
       pivot.rotation.set(0, 0.12, 0);
-    });
+    }
+
+    loader.load(
+      './Noah_Card.glb',
+      setupModel,
+      undefined,
+      () => {
+        // Если файл в репозитории ещё не переименован — грузим старое имя
+        loader.load('./Noa_Card.glb', setupModel);
+      }
+    );
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
