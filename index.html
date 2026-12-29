@@ -126,6 +126,50 @@
       transform: translateX(-50%) translateY(0);
     }
 
+    /* Compact Toggle Button (collapsed state) */
+    #ui-toggle {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 21;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      height: 40px;
+      padding: 0 13px 0 11px;
+      background: rgba(16, 18, 22, 0.82);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(79, 209, 197, 0.35);
+      border-radius: 10px;
+      color: #e5e7eb;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 0 12px rgba(79, 209, 197, 0.12);
+      transition: opacity 0.2s ease, transform 0.2s ease, background 0.15s, border-color 0.15s;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #ui-toggle:hover {
+      background: rgba(24, 28, 34, 0.92);
+      border-color: rgba(79, 209, 197, 0.65);
+    }
+    #ui-toggle svg {
+      width: 16px;
+      height: 16px;
+      color: #4fd1c5;
+      flex-shrink: 0;
+    }
+    #ui-toggle.hidden {
+      opacity: 0;
+      transform: scale(0.92);
+      pointer-events: none;
+    }
+
+    /* Expanded Panel */
     #ui-panel {
       position: fixed;
       top: 16px;
@@ -133,20 +177,25 @@
       z-index: 20;
       width: 230px;
       max-width: calc(100vw - 32px);
-      background: rgba(16, 18, 22, 0.78);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      background: rgba(16, 18, 22, 0.82);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 12px;
       color: #e5e7eb;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
       user-select: none;
       -webkit-user-select: none;
       overflow: hidden;
-      transition: opacity 0.2s ease;
+      transform-origin: top left;
+      transition: opacity 0.22s ease, transform 0.22s ease;
       touch-action: manipulation;
     }
-    #ui-panel.collapsed .panel-body { display: none; }
+    #ui-panel.closed {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.95);
+      pointer-events: none;
+    }
     .panel-header {
       display: flex;
       align-items: center;
@@ -159,20 +208,33 @@
       color: #d1d5db;
       background: rgba(255, 255, 255, 0.04);
     }
-    .collapse-btn {
+    .close-btn {
       background: transparent;
       border: none;
       color: #9ca3af;
       cursor: pointer;
-      font-size: 14px;
+      font-size: 16px;
       line-height: 1;
       padding: 2px 6px;
       border-radius: 6px;
       touch-action: manipulation;
+      transition: background 0.15s, color 0.15s;
     }
-    .collapse-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
-    .panel-body { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
-    .control-row { display: flex; flex-direction: column; gap: 5px; }
+    .close-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+    }
+    .panel-body {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .control-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
     .control-label {
       display: flex;
       justify-content: space-between;
@@ -217,7 +279,10 @@
       box-shadow: 0 0 6px rgba(79, 209, 197, 0.65);
       cursor: pointer;
     }
-    .button-row { display: flex; gap: 8px; }
+    .button-row {
+      display: flex;
+      gap: 8px;
+    }
     .reset-btn {
       margin-top: 2px;
       padding: 7px 10px;
@@ -230,7 +295,10 @@
       cursor: pointer;
       touch-action: manipulation;
     }
-    .button-row .reset-btn { flex: 1; margin-top: 0; }
+    .button-row .reset-btn {
+      flex: 1;
+      margin-top: 0;
+    }
     .reset-btn:hover {
       background: rgba(79, 209, 197, 0.16);
       border-color: rgba(79, 209, 197, 0.45);
@@ -264,10 +332,24 @@
 
   <div id="toast"></div>
 
-  <div id="ui-panel">
+  <!-- Collapsed Button -->
+  <button id="ui-toggle" class="hidden" type="button" aria-label="Open lighting controls" aria-expanded="false" aria-controls="ui-panel">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <line x1="3" y1="7" x2="21" y2="7" />
+      <circle cx="9" cy="7" r="2.2" fill="#111316" />
+      <line x1="3" y1="12" x2="21" y2="12" />
+      <circle cx="15" cy="12" r="2.2" fill="#111316" />
+      <line x1="3" y1="17" x2="21" y2="17" />
+      <circle cx="10" cy="17" r="2.2" fill="#111316" />
+    </svg>
+    <span>Controls</span>
+  </button>
+
+  <!-- Expanded Panel -->
+  <div id="ui-panel" class="closed">
     <div class="panel-header">
       <span>Lighting Controls</span>
-      <button id="collapse-btn" class="collapse-btn" title="Toggle panel" aria-label="Toggle panel">–</button>
+      <button id="close-btn" class="close-btn" type="button" title="Collapse panel" aria-label="Collapse panel">×</button>
     </div>
     <div class="panel-body">
       <div class="control-row">
@@ -287,11 +369,11 @@
       </div>
 
       <div class="button-row">
-        <button id="reset-btn" class="reset-btn">Reset Light</button>
-        <button id="reset-view-btn" class="reset-btn">Reset View</button>
+        <button id="reset-btn" class="reset-btn" type="button">Reset Light</button>
+        <button id="reset-view-btn" class="reset-btn" type="button">Reset View</button>
       </div>
 
-      <button id="share-btn" class="reset-btn share-btn">Share View</button>
+      <button id="share-btn" class="reset-btn share-btn" type="button">Share View</button>
 
       <div class="control-row">
         <div class="control-label">
@@ -310,7 +392,6 @@
     const subEl = document.getElementById('loader-sub');
     const toastEl = document.getElementById('toast');
     let toastTimer = null;
-
     let currentProgress = 0;
 
     function setProgress(pct, subText) {
@@ -318,28 +399,21 @@
       currentProgress = clamped;
       percentEl.textContent = `${Math.round(clamped)}%`;
       barFillEl.style.width = `${clamped}%`;
-      if (subText !== undefined) {
-        subEl.textContent = subText;
-      }
+      if (subText !== undefined) subEl.textContent = subText;
     }
-
     function hideStatus() {
       statusEl.classList.add('hidden');
     }
-
     function showError(message) {
       statusEl.classList.remove('hidden');
       statusEl.classList.add('error');
       subEl.textContent = message;
     }
-
     function showToast(text) {
       toastEl.textContent = text;
       toastEl.classList.add('show');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        toastEl.classList.remove('show');
-      }, 2200);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
     }
 
     function hasWebGL2() {
@@ -352,7 +426,6 @@
     }
 
     setProgress(3, 'Checking WebGL2...');
-
     if (!hasWebGL2()) {
       setProgress(0, 'WebGL2 is required to view this 3D model.');
       showError('WebGL2 is required. Please open this page in a modern browser.');
@@ -502,8 +575,10 @@
     fillLight.position.set(-4, -2, 6);
     lightRig.add(fillLight);
 
-    const panel = document.getElementById('ui-panel');
-    const collapseBtn = document.getElementById('collapse-btn');
+    // --- UI Elements ---
+    const uiToggle = document.getElementById('ui-toggle');
+    const uiPanel = document.getElementById('ui-panel');
+    const closeBtn = document.getElementById('close-btn');
     const exposureSlider = document.getElementById('exposure-slider');
     const exposureVal = document.getElementById('exposure-val');
     const lightSlider = document.getElementById('light-slider');
@@ -514,10 +589,21 @@
     const resetViewBtn = document.getElementById('reset-view-btn');
     const shareBtn = document.getElementById('share-btn');
 
-    collapseBtn.addEventListener('click', () => {
-      panel.classList.toggle('collapsed');
-      collapseBtn.textContent = panel.classList.contains('collapsed') ? '+' : '–';
-    });
+    let panelOpen = false;
+
+    function setPanelOpen(open) {
+      panelOpen = open;
+      uiPanel.classList.toggle('closed', !open);
+      uiToggle.classList.toggle('hidden', open);
+      uiToggle.setAttribute('aria-expanded', String(open));
+    }
+
+    uiToggle.addEventListener('click', () => setPanelOpen(true));
+    closeBtn.addEventListener('click', () => setPanelOpen(false));
+
+    // На телефоне панель изначально свёрнута, на ПК — открыта
+    const isMobileLayout = () => window.innerWidth <= 768;
+    setPanelOpen(!isMobileLayout());
 
     let currentLightAngle = 0;
 
@@ -769,6 +855,7 @@
     window.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') {
         if (e.target !== renderer.domElement) return;
+        if (isMobileLayout() && panelOpen) setPanelOpen(false);
         const isMousePan = e.button === 2 || (e.button === 0 && e.shiftKey);
         if (isMousePan) {
           panActive = true;
@@ -785,6 +872,7 @@
       }
 
       if (e.target !== renderer.domElement) return;
+      if (isMobileLayout() && panelOpen) setPanelOpen(false);
       e.stopPropagation();
       e.preventDefault();
 
@@ -1159,12 +1247,11 @@
       (xhr) => {
         if (xhr.total && xhr.total > 0) {
           const ratio = xhr.loaded / xhr.total;
-          const pct = 18 + ratio * 80; // 18..98%
+          const pct = 18 + ratio * 80;
           const loadedMB = (xhr.loaded / 1048576).toFixed(1);
           const totalMB = (xhr.total / 1048576).toFixed(1);
           setProgress(pct, `Loading model (${loadedMB} / ${totalMB} MB)`);
         } else if (xhr.loaded) {
-          // GitHub Pages sometimes omits Content-Length (gzip/chunked)
           const loadedMB = (xhr.loaded / 1048576).toFixed(1);
           const est = 18 + Math.min(78, (1 - Math.exp(-xhr.loaded / (4 * 1048576))) * 80);
           setProgress(Math.max(currentProgress, est), `Loading model (${loadedMB} MB)`);
