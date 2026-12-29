@@ -10,7 +10,7 @@
       padding: 0;
       width: 100%;
       height: 100%;
-      background-color: #111316;
+      background-color: #0a0b0d;
       overflow: hidden;
     }
     canvas {
@@ -46,19 +46,18 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-    // AgX как в Blender 4+/5.x: держит глубокий чёрный и не выжигает блики металла
-    renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    // ACES даёт больше контраста, чем AgX
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
     document.body.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x111316);
+    scene.background = new THREE.Color(0x0a0b0d);
 
-    // --- Процедурная тёмная студия (HDR) ---
-    // Чёрное окружение + яркие узкие софтбоксы => металлик блестит, база остаётся тёмной
+    // --- Процедурная тёмная студия, нейтрально-белая (без синевы) ---
     function createDarkStudioEnvironment(renderer) {
       const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color(0x020304);
+      envScene.background = new THREE.Color(0x020202);
 
       const panelGeo = new THREE.PlaneGeometry(1, 1);
 
@@ -76,16 +75,16 @@
         envScene.add(mesh);
       }
 
-      // Основной ключевой софтбокс слева-сверху-спереди
-      addSoftbox({ w: 5.5, h: 11, pos: [-8, 6, 8], rgb: [6.5, 7.0, 8.0] });
-      // Верхняя длинная полоса — ловит верхние грани и фольгу
-      addSoftbox({ w: 13, h: 1.6, pos: [0, 10.5, 2], rgb: [4.5, 5.0, 5.5] });
-      // Задний-правый контровой (холодноватый)
-      addSoftbox({ w: 4, h: 9, pos: [9, 3, -6], rgb: [2.5, 4.0, 6.0] });
-      // Узкая вертикальная полоса спереди-справа — блик на буквах при вращении
-      addSoftbox({ w: 1.8, h: 10, pos: [7, 1, 9], rgb: [5.0, 5.5, 6.5] });
+      // Ключевой софтбокс слева-сверху-спереди (нейтральный белый, чуть тёплый)
+      addSoftbox({ w: 5.5, h: 11, pos: [-8, 6, 8], rgb: [8.0, 8.0, 7.8] });
+      // Верхняя длинная полоса
+      addSoftbox({ w: 13, h: 1.6, pos: [0, 10.5, 2], rgb: [5.5, 5.5, 5.4] });
+      // Задний-правый контровой — теперь нейтральный, не синий
+      addSoftbox({ w: 4, h: 9, pos: [9, 3, -6], rgb: [4.0, 4.0, 4.0] });
+      // Узкая вертикальная полоса спереди-справа — блик на буквах
+      addSoftbox({ w: 1.8, h: 10, pos: [7, 1, 9], rgb: [7.0, 7.0, 6.9] });
       // Яркий маленький спот — резкий серебряный блик на фольге
-      addSoftbox({ w: 1.6, h: 1.6, pos: [4.5, 7.5, 7], rgb: [15, 16, 18] });
+      addSoftbox({ w: 1.8, h: 1.8, pos: [4.5, 7.5, 7], rgb: [24, 24, 24] });
 
       const pmrem = new THREE.PMREMGenerator(renderer);
       const envRT = pmrem.fromScene(envScene, 0.025);
@@ -94,18 +93,18 @@
     }
 
     scene.environment = createDarkStudioEnvironment(renderer);
-    scene.environmentIntensity = 1.0;
+    scene.environmentIntensity = 0.7; // меньше заливки => больше контраста
 
-    // --- Направленные источники для рельефа (бамп/нормали) ---
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    // --- Направленные источники (нейтральные, для рельефа бампа) ---
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.5);
     keyLight.position.set(5, 6, 8);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x9ec5ff, 1.2);
+    const rimLight = new THREE.DirectionalLight(0xffffff, 1.0);
     rimLight.position.set(-5, 4, -6);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xffffff, 0.45);
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.15);
     fillLight.position.set(-4, -2, 5);
     scene.add(fillLight);
 
@@ -139,14 +138,12 @@
       setTargetDistance(targetDistance * factor);
     }
 
-    // Колесо мыши
     renderer.domElement.addEventListener('wheel', (e) => {
       e.preventDefault();
       zoomByFactor(e.deltaY > 0 ? 1.12 : 1 / 1.12);
       lastInteraction = performance.now();
     }, { passive: false });
 
-    // Пинч двумя пальцами
     const pointers = new Map();
     let pinchStartDist = 0;
     let pinchStartZoom = 0;
@@ -197,18 +194,13 @@
       lastInteraction = performance.now();
     });
 
-    // --- Разложение симметричной матрицы 3x3 (метод Якоби) ---
+    // --- Якоби для 3x3 ---
     function eigenDecompose3x3(cov) {
       const A = cov.map(row => row.slice());
-      const V = [
-        [1, 0, 0],
-        [0, 1, 0],
-        [0, 0, 1]
-      ];
+      const V = [[1,0,0],[0,1,0],[0,0,1]];
 
       for (let iter = 0; iter < 50; iter++) {
-        let maxOff = 0;
-        let p = 0, q = 1;
+        let maxOff = 0, p = 0, q = 1;
         for (let i = 0; i < 3; i++) {
           for (let j = i + 1; j < 3; j++) {
             if (Math.abs(A[i][j]) > maxOff) {
@@ -219,9 +211,7 @@
         }
         if (maxOff < 1e-10) break;
 
-        const app = A[p][p];
-        const aqq = A[q][q];
-        const apq = A[p][q];
+        const app = A[p][p], aqq = A[q][q], apq = A[p][q];
         const tau = (aqq - app) / (2 * apq);
         const t = Math.sign(tau || 1) / (Math.abs(tau) + Math.sqrt(1 + tau * tau));
         const c = 1 / Math.sqrt(1 + t * t);
@@ -233,15 +223,13 @@
 
         for (let r = 0; r < 3; r++) {
           if (r !== p && r !== q) {
-            const arp = A[r][p];
-            const arq = A[r][q];
+            const arp = A[r][p], arq = A[r][q];
             A[r][p] = A[p][r] = c * arp - s * arq;
             A[r][q] = A[q][r] = s * arp + c * arq;
           }
         }
         for (let r = 0; r < 3; r++) {
-          const vrp = V[r][p];
-          const vrq = V[r][q];
+          const vrp = V[r][p], vrq = V[r][q];
           V[r][p] = c * vrp - s * vrq;
           V[r][q] = s * vrp + c * vrq;
         }
@@ -256,15 +244,13 @@
       return pairs;
     }
 
-    // --- Автовыравнивание карты вертикально лицом к камере ---
     function alignModelUpright(model) {
       model.updateMatrixWorld(true);
 
       const samples = [];
       let frontNormalSum = new THREE.Vector3();
       let frontNormalCount = 0;
-      let covProjV = 0;
-      let projVCount = 0;
+      let covProjV = 0, projVCount = 0;
 
       model.traverse((child) => {
         if (!child.isMesh) return;
@@ -287,19 +273,11 @@
 
       const cov = [[0,0,0],[0,0,0],[0,0,0]];
       for (const v of samples) {
-        const dx = v.x - mean.x;
-        const dy = v.y - mean.y;
-        const dz = v.z - mean.z;
-        cov[0][0] += dx * dx;
-        cov[0][1] += dx * dy;
-        cov[0][2] += dx * dz;
-        cov[1][1] += dy * dy;
-        cov[1][2] += dy * dz;
-        cov[2][2] += dz * dz;
+        const dx = v.x - mean.x, dy = v.y - mean.y, dz = v.z - mean.z;
+        cov[0][0] += dx * dx; cov[0][1] += dx * dy; cov[0][2] += dx * dz;
+        cov[1][1] += dy * dy; cov[1][2] += dy * dz; cov[2][2] += dz * dz;
       }
-      cov[1][0] = cov[0][1];
-      cov[2][0] = cov[0][2];
-      cov[2][1] = cov[1][2];
+      cov[1][0] = cov[0][1]; cov[2][0] = cov[0][2]; cov[2][1] = cov[1][2];
 
       const eig = eigenDecompose3x3(cov);
       let yAxis = eig[0].vec.clone();
@@ -341,10 +319,7 @@
         const frontNormal = frontNormalSum.normalize();
         if (frontNormal.dot(zAxis) < 0) zAxis.negate();
       }
-
-      if (projVCount > 0) {
-        if (covProjV > 0) yAxis.negate();
-      }
+      if (projVCount > 0 && covProjV > 0) yAxis.negate();
 
       yAxis.normalize();
       zAxis.addScaledVector(yAxis, -zAxis.dot(yAxis)).normalize();
@@ -357,12 +332,11 @@
       model.updateMatrixWorld(true);
     }
 
-    // --- Загрузка модели ---
+    // --- Загрузка ---
     const loader = new GLTFLoader();
     loader.load('./Noa_Card.glb', (gltf) => {
       const model = gltf.scene;
 
-      // Настройка материалов под тёмную студию и серебряную фольгу
       const maxAniso = renderer.capabilities.getMaxAnisotropy();
       const seenMats = new Set();
 
@@ -384,21 +358,21 @@
             }
           }
 
-          // Сильнее отражаем софтбоксы на металле/глянце
+          // Серебро ярче
           if ('envMapIntensity' in m) {
-            m.envMapIntensity = 2.2;
+            m.envMapIntensity = 3.0;
           }
 
-          // Если есть лак/clearcoat (Lak_mask), делаем его звонче
+          // Лак/clearcoat звонче
           if ('clearcoat' in m && m.clearcoat > 0) {
-            m.clearcoat = Math.max(m.clearcoat, 0.85);
-            m.clearcoatRoughness = Math.min(m.clearcoatRoughness, 0.12);
-            m.envMapIntensity = Math.max(m.envMapIntensity || 1, 2.2);
+            m.clearcoat = Math.max(m.clearcoat, 0.9);
+            m.clearcoatRoughness = Math.min(m.clearcoatRoughness, 0.1);
+            m.envMapIntensity = Math.max(m.envMapIntensity || 1, 3.0);
           }
 
-          // Чуть-чуть подчеркнуть бамп/нормали
+          // Чуть подчеркнуть бамп/нормали
           if (m.normalMap && m.normalScale) {
-            m.normalScale.set(1.15, 1.15);
+            m.normalScale.set(1.2, 1.2);
           }
 
           m.needsUpdate = true;
