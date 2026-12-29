@@ -369,6 +369,14 @@
     let isPinching = false;
     let lastInteraction = performance.now();
 
+    // --- Auto-rotate soft pause state ---
+    // Скорость автоповорота плавно уходит в 0 при приближении
+    // и так же плавно возвращается при отдалении.
+    let autoRotateFactor = 1.0;
+    const AUTO_ROTATE_FAR = 0.65;   // >= этой доли от стартовой дистанции крутится на полную
+    const AUTO_ROTATE_NEAR = 0.35;  // <= этой доли вращение полностью погашено
+    const AUTO_ROTATE_EASE = 0.08;  // инерция изменения коэффициента
+
     function clampDistance(d) {
       return Math.min(maxDistance, Math.max(minDistance, d));
     }
@@ -413,9 +421,6 @@
     }, { passive: false });
 
     // --- Unified pointer handling (capture phase) ---
-    // Capture on window fires BEFORE TrackballControls' listeners on the canvas,
-    // so we can stop a second finger / right-button from reaching it and
-    // prevent stale-pointer spin jumps after a pinch.
     const pointers = new Map();
     let pinchStartDist = 0;
     let pinchStartZoom = 0;
@@ -431,7 +436,6 @@
     window.addEventListener('pointerdown', (e) => {
       if (e.target !== renderer.domElement) return;
 
-      // Mouse: pan with right button or Shift + left button
       if (e.pointerType === 'mouse') {
         const isMousePan = e.button === 2 || (e.button === 0 && e.shiftKey);
         if (isMousePan) {
@@ -448,7 +452,6 @@
         return;
       }
 
-      // Touch
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (pointers.size === 2) {
@@ -460,14 +463,12 @@
         controls.enabled = false;
         isInteracting = true;
         lastInteraction = performance.now();
-        // Do NOT let TrackballControls see the second finger
         e.stopPropagation();
         e.preventDefault();
       }
     }, { capture: true, passive: false });
 
     window.addEventListener('pointermove', (e) => {
-      // Mouse pan
       if (panActive && e.pointerId === panPointerId) {
         const dx = e.clientX - lastPanX;
         const dy = e.clientY - lastPanY;
@@ -518,14 +519,10 @@
           lastPinchMid = null;
 
           if (pointers.size === 0) {
-            // All fingers up: safe to re-enable rotation — TrackballControls
-            // has no stale pointer state left to apply.
             controls.enabled = true;
             isInteracting = false;
             lastInteraction = performance.now();
           } else {
-            // One finger still down: keep rotation disabled until it lifts,
-            // otherwise a stale pointer delta causes a spin jump.
             isInteracting = true;
           }
         }
@@ -746,14 +743,12 @@
       const fitWidth = fitHeight / camera.aspect;
       const distance = 1.35 * Math.max(fitHeight, fitWidth);
 
-      // Ближе: было 0.25*distance (4x), стало 0.08*distance (~12.5x)
       minDistance = distance * 0.08;
       maxDistance = distance * 4;
       targetDistance = distance;
       currentDistance = distance;
       defaultDistance = distance;
 
-      // Лимит пана: ~60% видимой полувысоты на стартовой дистанции
       maxPan = distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.6;
 
       camera.position.set(0, 0, distance);
@@ -784,11 +779,25 @@
         camera.position.copy(controls.target).add(dir.multiplyScalar(currentDistance));
       }
 
-      const now = performance.now();
-      const isIdle = !isInteracting && !isPinching && !panActive && pointers.size === 0 && (now - lastInteraction > 500);
+      // --- Мягкая пауза автоповорота по зуму ---
+      const zoomRatio = defaultDistance > 0 ? currentDistance / defaultDistance : 1;
+      const targetAutoFactor = THREE.MathUtils.smoothstep(
+        zoomRatio,
+        AUTO_ROTATE_NEAR,
+        AUTO_ROTATE_FAR
+      );
+      autoRotateFactor += (targetAutoFactor - autoRotateFactor) * AUTO_ROTATE_EASE;
 
-      if (isIdle) {
-        pivot.rotation.y += 0.005;
+      const now = performance.now();
+      const isIdle =
+        !isInteracting &&
+        !isPinching &&
+        !panActive &&
+        pointers.size === 0 &&
+        (now - lastInteraction > 500);
+
+      if (isIdle && autoRotateFactor > 0.001) {
+        pivot.rotation.y += 0.005 * autoRotateFactor;
 
         const viewDir = new THREE.Vector3().subVectors(controls.target, camera.position).normalize();
         const desiredUp = new THREE.Vector3(0, 1, 0).addScaledVector(viewDir, -viewDir.y);
