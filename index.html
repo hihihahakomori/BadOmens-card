@@ -370,12 +370,11 @@
     let lastInteraction = performance.now();
 
     // --- Auto-rotate soft pause state ---
-    // Скорость автоповорота плавно уходит в 0 при приближении
-    // и так же плавно возвращается при отдалении.
     let autoRotateFactor = 1.0;
-    const AUTO_ROTATE_FAR = 0.65;   // >= этой доли от стартовой дистанции крутится на полную
-    const AUTO_ROTATE_NEAR = 0.35;  // <= этой доли вращение полностью погашено
-    const AUTO_ROTATE_EASE = 0.08;  // инерция изменения коэффициента
+    const AUTO_ROTATE_FAR = 0.65;
+    const AUTO_ROTATE_NEAR = 0.35;
+    const AUTO_ROTATE_EASE = 0.08;
+    const AUTO_ROTATE_SPEED = 0.007; // было 0.005
 
     function clampDistance(d) {
       return Math.min(maxDistance, Math.max(minDistance, d));
@@ -512,23 +511,22 @@
       if (!pointers.has(e.pointerId)) return;
       pointers.delete(e.pointerId);
 
-      if (isPinching) {
-        if (pointers.size < 2) {
-          isPinching = false;
-          pinchStartDist = 0;
-          lastPinchMid = null;
-
-          if (pointers.size === 0) {
-            controls.enabled = true;
-            isInteracting = false;
-            lastInteraction = performance.now();
-          } else {
-            isInteracting = true;
-          }
-        }
-      } else if (pointers.size === 0) {
+      if (pointers.size === 0) {
+        // Все пальцы оторваны — безопасно возвращаем вращение.
+        // Это же лечит баг, когда после щипка controls оставался выключенным.
+        isPinching = false;
+        pinchStartDist = 0;
+        lastPinchMid = null;
+        controls.enabled = true;
         isInteracting = false;
         lastInteraction = performance.now();
+      } else if (isPinching && pointers.size === 1) {
+        // Остался один палец: завершаем щипок, но вращение держим выключенным
+        // до полного поднятия пальцев, чтобы не было рывка.
+        isPinching = false;
+        pinchStartDist = 0;
+        lastPinchMid = null;
+        isInteracting = true;
       }
     }
     window.addEventListener('pointerup', onPointerEnd);
@@ -779,7 +777,6 @@
         camera.position.copy(controls.target).add(dir.multiplyScalar(currentDistance));
       }
 
-      // --- Мягкая пауза автоповорота по зуму ---
       const zoomRatio = defaultDistance > 0 ? currentDistance / defaultDistance : 1;
       const targetAutoFactor = THREE.MathUtils.smoothstep(
         zoomRatio,
@@ -797,7 +794,7 @@
         (now - lastInteraction > 500);
 
       if (isIdle && autoRotateFactor > 0.001) {
-        pivot.rotation.y += 0.005 * autoRotateFactor;
+        pivot.rotation.y += AUTO_ROTATE_SPEED * autoRotateFactor;
 
         const viewDir = new THREE.Vector3().subVectors(controls.target, camera.position).normalize();
         const desiredUp = new THREE.Vector3(0, 1, 0).addScaledVector(viewDir, -viewDir.y);
