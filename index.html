@@ -13,6 +13,7 @@
       background-color: #000000;
       overflow: hidden;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: manipulation;
     }
     canvas {
       display: block;
@@ -23,6 +24,22 @@
     }
     canvas:active {
       cursor: grabbing;
+    }
+
+    /* WebGL2 fallback */
+    #webgl-fallback {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      color: #cbd5e1;
+      font-size: 14px;
+      line-height: 1.5;
+      background: #000000;
     }
 
     /* Lighting Controls Panel */
@@ -41,8 +58,10 @@
       color: #e5e7eb;
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
       user-select: none;
+      -webkit-user-select: none;
       overflow: hidden;
       transition: opacity 0.2s ease;
+      touch-action: manipulation;
     }
     #ui-panel.collapsed .panel-body {
       display: none;
@@ -69,6 +88,7 @@
       padding: 2px 6px;
       border-radius: 6px;
       transition: background 0.15s, color 0.15s;
+      touch-action: manipulation;
     }
     .collapse-btn:hover {
       background: rgba(255, 255, 255, 0.1);
@@ -107,6 +127,7 @@
       outline: none;
       cursor: pointer;
       accent-color: #4fd1c5;
+      touch-action: manipulation;
     }
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none;
@@ -143,6 +164,7 @@
       font-weight: 500;
       cursor: pointer;
       transition: background 0.15s, border-color 0.15s;
+      touch-action: manipulation;
     }
     .button-row .reset-btn {
       flex: 1;
@@ -164,6 +186,10 @@
   </script>
 </head>
 <body>
+
+  <div id="webgl-fallback">
+    WebGL2 is required to view this 3D model. Please open this page in a modern browser.
+  </div>
 
   <!-- UI Panel -->
   <div id="ui-panel">
@@ -208,7 +234,29 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { TrackballControls } from 'three/addons/controls/TrackballControls.js';
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    // Safe WebGL2 check + renderer creation
+    function hasWebGL2() {
+      try {
+        const canvas = document.createElement('canvas');
+        return !!(window.WebGL2RenderingContext && canvas.getContext('webgl2'));
+      } catch (e) {
+        return false;
+      }
+    }
+
+    let renderer;
+    if (!hasWebGL2()) {
+      document.getElementById('webgl-fallback').style.display = 'flex';
+      throw new Error('WebGL2 is not supported');
+    }
+
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+    } catch (e) {
+      document.getElementById('webgl-fallback').style.display = 'flex';
+      throw e;
+    }
+
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -399,7 +447,7 @@
     const AUTO_ROTATE_SPEED = 0.007;
 
     // --- Touch rotation ---
-    const TOUCH_ROTATE_SENSITIVITY = 0.006; // радиан на пиксель
+    const TOUCH_ROTATE_SENSITIVITY = 0.006;
     const WORLD_Y = new THREE.Vector3(0, 1, 0);
 
     function rotateCardByPixels(dxPx, dyPx) {
@@ -469,12 +517,6 @@
     }, { passive: false });
 
     // --- Unified pointer handling (capture phase on window) ---
-    // Важно: все touch-события (pointer* и touch*) режем в capture-фазе,
-    // чтобы TrackballControls их вообще не видел — у него своя внутренняя
-    // логика тачей, и она конфликтовала с нашей (после щипка «залипал»
-    // первый палец и вращение одним пальцем перестатво работало).
-    // Вращение одним пальцем делаем сами (rotateCardByPixels),
-    // два пальца — наш зум + пан.
     const pointers = new Map();
     let pinchStartDist = 0;
     let pinchStartZoom = 0;
@@ -491,7 +533,6 @@
 
     renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    // Отрезаем legacy touch-события (если TrackballControls их слушает)
     ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach((type) => {
       window.addEventListener(type, (e) => {
         if (e.target !== renderer.domElement) return;
@@ -515,10 +556,9 @@
           e.stopPropagation();
           e.preventDefault();
         }
-        return; // обычное вращение мышью оставляем TrackballControls
+        return;
       }
 
-      // touch / pen
       if (e.target !== renderer.domElement) return;
       e.stopPropagation();
       e.preventDefault();
@@ -612,8 +652,6 @@
         isInteracting = false;
         lastInteraction = performance.now();
       } else if (pointers.size === 1) {
-        // один палец остался — щипок закончен; оставшийся палец
-        // может сразу продолжать вращать карту без рывка
         isPinching = false;
         pinchStartDist = 0;
         lastPinchMid = null;
@@ -889,16 +927,12 @@
         (now - lastInteraction > 500);
 
       if (isIdle && autoRotateFactor > 0.001) {
-        // Автоповорот вокруг мировой вертикали (через кватернион — корректно
-        // работает и после того, как карту наклонили тачем)
         const deltaAngle = AUTO_ROTATE_SPEED * autoRotateSpeedMultiplier * autoRotateFactor;
         const qAuto = new THREE.Quaternion().setFromAxisAngle(WORLD_Y, deltaAngle);
         pivot.quaternion.premultiply(qAuto);
 
-        // Мягко возвращаем карту в вертикальное положение
         easePivotUpright();
 
-        // Мягко выравниваем крен камеры (после вращения мышью)
         const viewDir = new THREE.Vector3().subVectors(controls.target, camera.position).normalize();
         const desiredUp = new THREE.Vector3(0, 1, 0).addScaledVector(viewDir, -viewDir.y);
         if (desiredUp.lengthSq() < 1e-4) {
