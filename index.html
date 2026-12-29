@@ -192,6 +192,14 @@
         <button id="reset-btn" class="reset-btn">Reset Light</button>
         <button id="reset-view-btn" class="reset-btn">Reset View</button>
       </div>
+
+      <div class="control-row">
+        <div class="control-label">
+          <span>Rotation Speed</span>
+          <span id="speed-val" class="control-value">1.0×</span>
+        </div>
+        <input type="range" id="speed-slider" min="0" max="3" step="0.1" value="1.0" />
+      </div>
     </div>
   </div>
 
@@ -296,6 +304,8 @@
     const exposureVal = document.getElementById('exposure-val');
     const lightSlider = document.getElementById('light-slider');
     const lightVal = document.getElementById('light-val');
+    const speedSlider = document.getElementById('speed-slider');
+    const speedVal = document.getElementById('speed-val');
     const resetBtn = document.getElementById('reset-btn');
     const resetViewBtn = document.getElementById('reset-view-btn');
 
@@ -318,6 +328,11 @@
       lightVal.textContent = `${Math.round(deg)}°`;
     }
 
+    function applyRotationSpeed(mult) {
+      autoRotateSpeedMultiplier = mult;
+      speedVal.textContent = `${mult.toFixed(1)}×`;
+    }
+
     exposureSlider.addEventListener('input', (e) => {
       applyExposure(parseFloat(e.target.value));
     });
@@ -326,11 +341,17 @@
       applyLightAngle(parseFloat(e.target.value));
     });
 
+    speedSlider.addEventListener('input', (e) => {
+      applyRotationSpeed(parseFloat(e.target.value));
+    });
+
     resetBtn.addEventListener('click', () => {
       exposureSlider.value = '1.00';
       lightSlider.value = '0';
+      speedSlider.value = '1.0';
       applyExposure(1.0);
       applyLightAngle(0);
+      applyRotationSpeed(1.0);
     });
 
     resetViewBtn.addEventListener('click', () => {
@@ -369,12 +390,13 @@
     let isPinching = false;
     let lastInteraction = performance.now();
 
-    // --- Auto-rotate soft pause state ---
+    // --- Auto-rotate state ---
     let autoRotateFactor = 1.0;
+    let autoRotateSpeedMultiplier = 1.0;
     const AUTO_ROTATE_FAR = 0.65;
     const AUTO_ROTATE_NEAR = 0.35;
     const AUTO_ROTATE_EASE = 0.08;
-    const AUTO_ROTATE_SPEED = 0.007; // было 0.005
+    const AUTO_ROTATE_SPEED = 0.007;
 
     function clampDistance(d) {
       return Math.min(maxDistance, Math.max(minDistance, d));
@@ -512,8 +534,6 @@
       pointers.delete(e.pointerId);
 
       if (pointers.size === 0) {
-        // Все пальцы оторваны — безопасно возвращаем вращение.
-        // Это же лечит баг, когда после щипка controls оставался выключенным.
         isPinching = false;
         pinchStartDist = 0;
         lastPinchMid = null;
@@ -521,8 +541,6 @@
         isInteracting = false;
         lastInteraction = performance.now();
       } else if (isPinching && pointers.size === 1) {
-        // Остался один палец: завершаем щипок, но вращение держим выключенным
-        // до полного поднятия пальцев, чтобы не было рывка.
         isPinching = false;
         pinchStartDist = 0;
         lastPinchMid = null;
@@ -794,7 +812,7 @@
         (now - lastInteraction > 500);
 
       if (isIdle && autoRotateFactor > 0.001) {
-        pivot.rotation.y += AUTO_ROTATE_SPEED * autoRotateFactor;
+        pivot.rotation.y += AUTO_ROTATE_SPEED * autoRotateSpeedMultiplier * autoRotateFactor;
 
         const viewDir = new THREE.Vector3().subVectors(controls.target, camera.position).normalize();
         const desiredUp = new THREE.Vector3(0, 1, 0).addScaledVector(viewDir, -viewDir.y);
