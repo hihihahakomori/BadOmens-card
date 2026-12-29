@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IX — The Hermit | Bad Omens</title>
+  <script type="module" src="https://googleapis.com"></script>
+  <style>
+    body {
+      margin: 0;
+      background-color: #111316;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    model-viewer {
+      width: 100%;
+      height: 100%;
+      --poster-color: transparent;
+    }
+  </style>
+</head>
+<body>
+  <model-viewer
+    src="Noa_Card.glb"
+    alt="IX — The Hermit"
+    camera-controls
+    auto-rotate
+    auto-rotate-delay="1500"
+    rotation-per-second="15deg"
+    shadow-intensity="1"
+    exposure="1.15"
+    environment-image="neutral"
+    tone-mapping="neutral">
+  </model-viewer>
+</body>
+</html>
