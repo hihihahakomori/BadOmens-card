@@ -361,7 +361,7 @@
       camera.lookAt(0, 0, 0);
       targetDistance = defaultDistance;
       currentDistance = defaultDistance;
-      pivot.rotation.y = 0.12;
+      pivot.rotation.set(0, 0.12, 0);
       controls.update();
       lastInteraction = performance.now();
     });
@@ -397,6 +397,33 @@
     const AUTO_ROTATE_NEAR = 0.35;
     const AUTO_ROTATE_EASE = 0.08;
     const AUTO_ROTATE_SPEED = 0.007;
+
+    // --- Touch rotation ---
+    const TOUCH_ROTATE_SENSITIVITY = 0.006; // радиан на пиксель
+    const WORLD_Y = new THREE.Vector3(0, 1, 0);
+
+    function rotateCardByPixels(dxPx, dyPx) {
+      const yaw = dxPx * TOUCH_ROTATE_SENSITIVITY;
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(WORLD_Y, yaw);
+
+      const rightAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+      const pitch = dyPx * TOUCH_ROTATE_SENSITIVITY;
+      const qPitch = new THREE.Quaternion().setFromAxisAngle(rightAxis, pitch);
+
+      pivot.quaternion.premultiply(qYaw).premultiply(qPitch);
+      pivot.quaternion.normalize();
+    }
+
+    const _fwd = new THREE.Vector3();
+    const _horiz = new THREE.Vector3();
+    function easePivotUpright() {
+      _fwd.set(0, 0, 1).applyQuaternion(pivot.quaternion);
+      _horiz.set(_fwd.x, 0, _fwd.z);
+      if (_horiz.lengthSq() < 1e-5) return;
+      const yaw = Math.atan2(_horiz.x, _horiz.z);
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(WORLD_Y, yaw);
+      pivot.quaternion.slerp(qYaw, 0.06);
+    }
 
     function clampDistance(d) {
       return Math.min(maxDistance, Math.max(minDistance, d));
@@ -441,7 +468,13 @@
       lastInteraction = performance.now();
     }, { passive: false });
 
-    // --- Unified pointer handling (capture phase) ---
+    // --- Unified pointer handling (capture phase on window) ---
+    // Важно: все touch-события (pointer* и touch*) режем в capture-фазе,
+    // чтобы TrackballControls их вообще не видел — у него своя внутренняя
+    // логика тачей, и она конфликтовала с нашей (после щипка «залипал»
+    // первый палец и вращение одним пальцем перестатво работало).
+    // Вращение одним пальцем делаем сами (rotateCardByPixels),
+    // два пальца — наш зум + пан.
     const pointers = new Map();
     let pinchStartDist = 0;
     let pinchStartZoom = 0;
@@ -452,12 +485,24 @@
     let lastPanX = 0;
     let lastPanY = 0;
 
+    let rotateTouchId = null;
+    let lastRotateX = 0;
+    let lastRotateY = 0;
+
     renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    window.addEventListener('pointerdown', (e) => {
-      if (e.target !== renderer.domElement) return;
+    // Отрезаем legacy touch-события (если TrackballControls их слушает)
+    ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach((type) => {
+      window.addEventListener(type, (e) => {
+        if (e.target !== renderer.domElement) return;
+        e.stopPropagation();
+        if (type === 'touchstart' || type === 'touchmove') e.preventDefault();
+      }, { capture: true, passive: false });
+    });
 
+    window.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') {
+        if (e.target !== renderer.domElement) return;
         const isMousePan = e.button === 2 || (e.button === 0 && e.shiftKey);
         if (isMousePan) {
           panActive = true;
@@ -470,35 +515,49 @@
           e.stopPropagation();
           e.preventDefault();
         }
-        return;
+        return; // обычное вращение мышью оставляем TrackballControls
       }
+
+      // touch / pen
+      if (e.target !== renderer.domElement) return;
+      e.stopPropagation();
+      e.preventDefault();
 
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-      if (pointers.size === 2) {
+      if (pointers.size === 1) {
+        rotateTouchId = e.pointerId;
+        lastRotateX = e.clientX;
+        lastRotateY = e.clientY;
+        isInteracting = true;
+        lastInteraction = performance.now();
+      } else if (pointers.size === 2) {
+        rotateTouchId = null;
         const [a, b] = [...pointers.values()];
         pinchStartDist = Math.hypot(a.x - b.x, a.y - b.y);
         pinchStartZoom = targetDistance;
         lastPinchMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         isPinching = true;
-        controls.enabled = false;
         isInteracting = true;
         lastInteraction = performance.now();
-        e.stopPropagation();
-        e.preventDefault();
       }
     }, { capture: true, passive: false });
 
     window.addEventListener('pointermove', (e) => {
-      if (panActive && e.pointerId === panPointerId) {
-        const dx = e.clientX - lastPanX;
-        const dy = e.clientY - lastPanY;
-        lastPanX = e.clientX;
-        lastPanY = e.clientY;
-        applyPan(dx, dy);
-        lastInteraction = performance.now();
+      if (e.pointerType === 'mouse') {
+        if (panActive && e.pointerId === panPointerId) {
+          const dx = e.clientX - lastPanX;
+          const dy = e.clientY - lastPanY;
+          lastPanX = e.clientX;
+          lastPanY = e.clientY;
+          applyPan(dx, dy);
+          lastInteraction = performance.now();
+        }
         return;
       }
+
+      if (e.target !== renderer.domElement) return;
+      e.stopPropagation();
 
       if (!pointers.has(e.pointerId)) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -517,18 +576,30 @@
           lastPinchMid = mid;
         }
         lastInteraction = performance.now();
-      }
-    });
-
-    function onPointerEnd(e) {
-      if (panActive && e.pointerId === panPointerId) {
-        panActive = false;
-        panPointerId = null;
-        controls.enabled = true;
-        isInteracting = false;
+      } else if (rotateTouchId === e.pointerId && !isPinching) {
+        const dx = e.clientX - lastRotateX;
+        const dy = e.clientY - lastRotateY;
+        lastRotateX = e.clientX;
+        lastRotateY = e.clientY;
+        rotateCardByPixels(dx, dy);
         lastInteraction = performance.now();
+      }
+    }, { capture: true, passive: false });
+
+    function onPointerEndCapture(e) {
+      if (e.pointerType === 'mouse') {
+        if (panActive && e.pointerId === panPointerId) {
+          panActive = false;
+          panPointerId = null;
+          controls.enabled = true;
+          isInteracting = false;
+          lastInteraction = performance.now();
+        }
         return;
       }
+
+      if (e.target !== renderer.domElement) return;
+      e.stopPropagation();
 
       if (!pointers.has(e.pointerId)) return;
       pointers.delete(e.pointerId);
@@ -537,18 +608,24 @@
         isPinching = false;
         pinchStartDist = 0;
         lastPinchMid = null;
-        controls.enabled = true;
+        rotateTouchId = null;
         isInteracting = false;
         lastInteraction = performance.now();
-      } else if (isPinching && pointers.size === 1) {
+      } else if (pointers.size === 1) {
+        // один палец остался — щипок закончен; оставшийся палец
+        // может сразу продолжать вращать карту без рывка
         isPinching = false;
         pinchStartDist = 0;
         lastPinchMid = null;
+        const [id, pos] = [...pointers.entries()][0];
+        rotateTouchId = id;
+        lastRotateX = pos.x;
+        lastRotateY = pos.y;
         isInteracting = true;
       }
     }
-    window.addEventListener('pointerup', onPointerEnd);
-    window.addEventListener('pointercancel', onPointerEnd);
+    window.addEventListener('pointerup', onPointerEndCapture, { capture: true });
+    window.addEventListener('pointercancel', onPointerEndCapture, { capture: true });
 
     controls.addEventListener('start', () => {
       isInteracting = true;
@@ -776,7 +853,7 @@
       controls.target.set(0, 0, 0);
       controls.update();
 
-      pivot.rotation.y = 0.12;
+      pivot.rotation.set(0, 0.12, 0);
     });
 
     window.addEventListener('resize', () => {
@@ -812,8 +889,16 @@
         (now - lastInteraction > 500);
 
       if (isIdle && autoRotateFactor > 0.001) {
-        pivot.rotation.y += AUTO_ROTATE_SPEED * autoRotateSpeedMultiplier * autoRotateFactor;
+        // Автоповорот вокруг мировой вертикали (через кватернион — корректно
+        // работает и после того, как карту наклонили тачем)
+        const deltaAngle = AUTO_ROTATE_SPEED * autoRotateSpeedMultiplier * autoRotateFactor;
+        const qAuto = new THREE.Quaternion().setFromAxisAngle(WORLD_Y, deltaAngle);
+        pivot.quaternion.premultiply(qAuto);
 
+        // Мягко возвращаем карту в вертикальное положение
+        easePivotUpright();
+
+        // Мягко выравниваем крен камеры (после вращения мышью)
         const viewDir = new THREE.Vector3().subVectors(controls.target, camera.position).normalize();
         const desiredUp = new THREE.Vector3(0, 1, 0).addScaledVector(viewDir, -viewDir.y);
         if (desiredUp.lengthSq() < 1e-4) {
