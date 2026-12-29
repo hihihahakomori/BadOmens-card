@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Bad Omens — Noa Card</title>
   <style>
     html, body {
@@ -13,41 +13,210 @@
       background-color: #111316;
       overflow: hidden;
     }
-
-    model-viewer {
+    canvas {
+      display: block;
       width: 100%;
       height: 100%;
-      background-color: #111316;
-      --poster-color: #111316;
-      --progress-bar-color: #4fd1c5;
-      --progress-bar-height: 2px;
-      outline: none;
+      touch-action: none;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
     }
   </style>
 
-  <!-- Полная ссылка на CDN без переносов -->
-  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
 </head>
 <body>
 
-  <model-viewer
-    src="./Noa_Card.glb"
-    alt="3D карта Noa Card"
-    camera-controls
-    disable-pan
-    auto-rotate
-    auto-rotate-delay="500"
-    rotation-per-second="15deg"
-    environment-image="neutral"
-    tone-mapping="aces"
-    exposure="1.15"
-    shadow-intensity="1"
-    shadow-softness="0.8"
-    camera-orbit="0deg 75deg 105%"
-    min-camera-orbit="auto auto 40%"
-    max-camera-orbit="auto auto 250%"
-    interaction-prompt="none"
-  ></model-viewer>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { TrackballControls } from 'three/addons/controls/TrackballControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111316);
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    keyLight.position.set(5, 5, 6);
+    scene.add(keyLight);
+
+    const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.01, 1000);
+
+    const controls = new TrackballControls(camera, renderer.domElement);
+    controls.rotateSpeed = 2.2;
+    controls.dynamicDampingFactor = 0.15;
+    controls.noZoom = true; // зум ручной
+    controls.noPan = true;  // панорамирование не нужно
+    controls.staticMoving = false;
+
+    const pivot = new THREE.Group();
+    scene.add(pivot);
+
+    let minDistance = 0.1;
+    let maxDistance = 100;
+
+    // --- Ручной зум ---
+    let targetDistance = 5;
+    let currentDistance = 5;
+
+    function clampDistance(d) {
+      return Math.min(maxDistance, Math.max(minDistance, d));
+    }
+
+    function setTargetDistance(d) {
+      targetDistance = clampDistance(d);
+    }
+
+    function zoomByFactor(factor) {
+      setTargetDistance(targetDistance * factor);
+    }
+
+    // Колесо мыши
+    renderer.domElement.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 1.12 : 1 / 1.12;
+      zoomByFactor(factor);
+      lastInteraction = performance.now();
+    }, { passive: false });
+
+    // Пинч двумя пальцами
+    const pointers = new Map();
+    let pinchStartDist = 0;
+    let pinchStartZoom = 0;
+    let isPinching = false;
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        pinchStartDist = Math.hypot(a.x - b.x, a.y - b.y);
+        pinchStartZoom = targetDistance;
+        isPinching = true;
+        controls.enabled = false; // глушим вращение на время пинча
+        isInteracting = true;
+      }
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (isPinching && pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (dist > 0 && pinchStartDist > 0) {
+          const ratio = pinchStartDist / dist;
+          setTargetDistance(pinchStartZoom * ratio);
+        }
+      }
+    });
+
+    function endPointer(e) {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2 && isPinching) {
+        isPinching = false;
+        pinchStartDist = 0;
+        controls.enabled = true;
+        isInteracting = false;
+        lastInteraction = performance.now();
+      }
+    }
+    renderer.domElement.addEventListener('pointerup', endPointer);
+    renderer.domElement.addEventListener('pointercancel', endPointer);
+
+    // --- Загрузка модели ---
+    const loader = new GLTFLoader();
+    loader.load('./Noa_Card.glb', (gltf) => {
+      const model = gltf.scene;
+
+      const box = new THREE.Box3().setFromObject(model);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+
+      model.position.sub(center);
+      pivot.add(model);
+
+      const maxSize = Math.max(size.x, size.y, size.z);
+      const fitHeight = maxSize / (2 * Math.atan((Math.PI * camera.fov) / 360));
+      const fitWidth = fitHeight / camera.aspect;
+      const distance = 1.35 * Math.max(fitHeight, fitWidth);
+
+      minDistance = distance * 0.25;
+      maxDistance = distance * 4;
+
+      targetDistance = distance;
+      currentDistance = distance;
+
+      camera.position.set(0, 0, distance);
+      camera.lookAt(0, 0, 0);
+      camera.near = distance / 100;
+      camera.far = distance * 100;
+      camera.updateProjectionMatrix();
+
+      controls.target.set(0, 0, 0);
+      controls.update();
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      controls.handleResize();
+    });
+
+    let isInteracting = false;
+    let lastInteraction = performance.now();
+
+    controls.addEventListener('start', () => {
+      isInteracting = true;
+      lastInteraction = performance.now();
+    });
+    controls.addEventListener('end', () => {
+      isInteracting = false;
+      lastInteraction = performance.now();
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // Плавный зум
+      if (Math.abs(targetDistance - currentDistance) > 0.001) {
+        currentDistance += (targetDistance - currentDistance) * 0.18;
+        const dir = camera.position.clone().sub(controls.target).normalize();
+        camera.position.copy(controls.target).add(dir.multiplyScalar(currentDistance));
+      }
+
+      // Автоповорот после простоя
+      if (!isInteracting && !isPinching && performance.now() - lastInteraction > 500) {
+        pivot.rotation.y += 0.0045;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
 
 </body>
 </html>
