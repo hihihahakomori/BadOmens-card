@@ -29,6 +29,7 @@
       cursor: grabbing;
     }
 
+    /* Preloader / Status Overlay */
     #status-overlay {
       position: fixed;
       inset: 0;
@@ -37,12 +38,68 @@
       align-items: center;
       justify-content: center;
       padding: 24px;
-      text-align: center;
-      color: #cbd5e1;
-      font-size: 13px;
-      line-height: 1.5;
-      background: rgba(0, 0, 0, 0.92);
+      background: #000000;
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+    #status-overlay.hidden {
+      opacity: 0;
+      visibility: hidden;
       pointer-events: none;
+    }
+    .loader-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      min-width: 220px;
+      max-width: 320px;
+      text-align: center;
+    }
+    .loader-title {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #9ca3af;
+    }
+    .loader-percent {
+      font-size: 28px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: #4fd1c5;
+      text-shadow: 0 0 18px rgba(79, 209, 197, 0.45);
+      line-height: 1.1;
+    }
+    .loader-bar {
+      width: 220px;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .loader-bar-fill {
+      width: 0%;
+      height: 100%;
+      background: #4fd1c5;
+      box-shadow: 0 0 10px rgba(79, 209, 197, 0.8);
+      transition: width 0.15s linear;
+    }
+    .loader-sub {
+      font-size: 12px;
+      color: #94a3b8;
+      line-height: 1.4;
+      min-height: 16px;
+    }
+    #status-overlay.error .loader-percent {
+      color: #f87171;
+      text-shadow: 0 0 18px rgba(248, 113, 113, 0.45);
+    }
+    #status-overlay.error .loader-bar-fill {
+      background: #f87171;
+      box-shadow: 0 0 10px rgba(248, 113, 113, 0.8);
     }
 
     #toast {
@@ -193,7 +250,18 @@
 </head>
 <body>
 
-  <div id="status-overlay">Loading 3D engine...</div>
+  <!-- Preloader -->
+  <div id="status-overlay">
+    <div class="loader-box">
+      <div class="loader-title">Bad Omens — Noah Card</div>
+      <div class="loader-percent" id="loader-percent">0%</div>
+      <div class="loader-bar">
+        <div class="loader-bar-fill" id="loader-bar-fill"></div>
+      </div>
+      <div class="loader-sub" id="loader-sub">Loading 3D engine...</div>
+    </div>
+  </div>
+
   <div id="toast"></div>
 
   <div id="ui-panel">
@@ -237,16 +305,32 @@
 
   <script type="module">
     const statusEl = document.getElementById('status-overlay');
+    const percentEl = document.getElementById('loader-percent');
+    const barFillEl = document.getElementById('loader-bar-fill');
+    const subEl = document.getElementById('loader-sub');
     const toastEl = document.getElementById('toast');
     let toastTimer = null;
 
-    function setStatus(text) {
-      if (text) {
-        statusEl.style.display = 'flex';
-        statusEl.textContent = text;
-      } else {
-        statusEl.style.display = 'none';
+    let currentProgress = 0;
+
+    function setProgress(pct, subText) {
+      const clamped = Math.max(0, Math.min(100, pct));
+      currentProgress = clamped;
+      percentEl.textContent = `${Math.round(clamped)}%`;
+      barFillEl.style.width = `${clamped}%`;
+      if (subText !== undefined) {
+        subEl.textContent = subText;
       }
+    }
+
+    function hideStatus() {
+      statusEl.classList.add('hidden');
+    }
+
+    function showError(message) {
+      statusEl.classList.remove('hidden');
+      statusEl.classList.add('error');
+      subEl.textContent = message;
     }
 
     function showToast(text) {
@@ -267,8 +351,11 @@
       }
     }
 
+    setProgress(3, 'Checking WebGL2...');
+
     if (!hasWebGL2()) {
-      setStatus('WebGL2 is required to view this 3D model. Please open this page in a modern browser.');
+      setProgress(0, 'WebGL2 is required to view this 3D model.');
+      showError('WebGL2 is required. Please open this page in a modern browser.');
       throw new Error('No WebGL2');
     }
 
@@ -299,9 +386,10 @@
       ];
 
       let lastErr = null;
-      for (const s of sources) {
+      for (let i = 0; i < sources.length; i++) {
+        const s = sources[i];
         try {
-          setStatus(`Loading 3D engine (${s.name})...`);
+          setProgress(5 + i * 4, `Loading 3D engine (${s.name})...`);
           const [THREE, gltfMod, tbMod] = await withTimeout(
             Promise.all([import(s.three), import(s.gltf), import(s.trackball)]),
             5000
@@ -323,11 +411,11 @@
     try {
       ({ THREE, GLTFLoader, TrackballControls } = await loadThreeStack());
     } catch (e) {
-      setStatus('Failed to load Three.js. Error: ' + (e.message || e));
+      showError('Failed to load Three.js. Error: ' + (e.message || e));
       throw e;
     }
 
-    setStatus('Loading model...');
+    setProgress(16, 'Initializing scene...');
 
     const urlParams = new URLSearchParams(window.location.search);
 
@@ -949,7 +1037,6 @@
     const loader = new GLTFLoader();
 
     function setupModel(gltf) {
-      setStatus('');
       const model = gltf.scene;
       const maxAniso = renderer.capabilities.getMaxAnisotropy();
       const seenMats = new Set();
@@ -1060,15 +1147,32 @@
       }
 
       controls.update();
+
+      // Finalize preloader
+      setProgress(100, 'Ready');
+      setTimeout(hideStatus, 240);
     }
 
     loader.load(
       './Noah_Card.glb?v=7',
       setupModel,
-      undefined,
+      (xhr) => {
+        if (xhr.total && xhr.total > 0) {
+          const ratio = xhr.loaded / xhr.total;
+          const pct = 18 + ratio * 80; // 18..98%
+          const loadedMB = (xhr.loaded / 1048576).toFixed(1);
+          const totalMB = (xhr.total / 1048576).toFixed(1);
+          setProgress(pct, `Loading model (${loadedMB} / ${totalMB} MB)`);
+        } else if (xhr.loaded) {
+          // GitHub Pages sometimes omits Content-Length (gzip/chunked)
+          const loadedMB = (xhr.loaded / 1048576).toFixed(1);
+          const est = 18 + Math.min(78, (1 - Math.exp(-xhr.loaded / (4 * 1048576))) * 80);
+          setProgress(Math.max(currentProgress, est), `Loading model (${loadedMB} MB)`);
+        }
+      },
       (err) => {
         console.error('Model load error:', err);
-        setStatus('Failed to load ./Noah_Card.glb. Check that the file exists in repository root and is not empty.');
+        showError('Failed to load ./Noah_Card.glb. Check that the file exists in repository root and is not empty.');
       }
     );
 
