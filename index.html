@@ -244,15 +244,19 @@
       throw new Error('No WebGL2');
     }
 
-    // Мульти-CDN загрузка Three.js + аддонов БЕЗ importmap
+    function withTimeout(promise, ms) {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Timeout')), ms);
+        promise.then(
+          (v) => { clearTimeout(timer); resolve(v); },
+          (e) => { clearTimeout(timer); reject(e); }
+        );
+      });
+    }
+
+    // CDN order: jsDelivr -> unpkg -> esm.sh (с таймаутом, чтобы не висеть на заблокированном)
     async function loadThreeStack() {
       const sources = [
-        {
-          name: 'esm.sh',
-          three: 'https://esm.sh/three@0.170.0',
-          gltf: 'https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js?deps=three@0.170.0',
-          trackball: 'https://esm.sh/three@0.170.0/examples/jsm/controls/TrackballControls.js?deps=three@0.170.0'
-        },
         {
           name: 'jsDelivr +esm',
           three: 'https://cdn.jsdelivr.net/npm/three@0.170.0/+esm',
@@ -261,9 +265,15 @@
         },
         {
           name: 'unpkg ?module',
-          three: 'https://unpkg.com/three@0.170.0?module',
+          three: 'https://unpkg.com/three@0.170.0/build/three.module.js',
           gltf: 'https://unpkg.com/three@0.170.0/examples/jsm/loaders/GLTFLoader.js?module',
           trackball: 'https://unpkg.com/three@0.170.0/examples/jsm/controls/TrackballControls.js?module'
+        },
+        {
+          name: 'esm.sh',
+          three: 'https://esm.sh/three@0.170.0',
+          gltf: 'https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js?deps=three@0.170.0',
+          trackball: 'https://esm.sh/three@0.170.0/examples/jsm/controls/TrackballControls.js?deps=three@0.170.0'
         }
       ];
 
@@ -271,12 +281,16 @@
       for (const s of sources) {
         try {
           setStatus(`Loading 3D engine (${s.name})...`);
-          const [THREE, gltfMod, tbMod] = await Promise.all([
-            import(s.three),
-            import(s.gltf),
-            import(s.trackball)
-          ]);
-          return { THREE, GLTFLoader: gltfMod.GLTFLoader, TrackballControls: tbMod.TrackballControls };
+          const res = await withTimeout(
+            Promise.all([import(s.three), import(s.gltf), import(s.trackball)]),
+            4000
+          );
+          const [THREE, gltfMod, tbMod] = res;
+          return {
+            THREE,
+            GLTFLoader: gltfMod.GLTFLoader,
+            TrackballControls: tbMod.TrackballControls
+          };
         } catch (e) {
           console.warn('CDN failed:', s.name, e);
           lastErr = e;
@@ -289,7 +303,7 @@
     try {
       ({ THREE, GLTFLoader, TrackballControls } = await loadThreeStack());
     } catch (e) {
-      setStatus('Failed to load Three.js from all CDNs. Check internet / VPN / DNS. Error: ' + e.message);
+      setStatus('Failed to load Three.js from all CDNs. Error: ' + (e.message || e));
       throw e;
     }
 
@@ -898,21 +912,33 @@
       pivot.rotation.set(0, 0.12, 0);
     }
 
-    loader.load(
-      './Noah_Card.glb?v=5',
-      setupModel,
-      undefined,
-      () => {
-        loader.load(
-          './Noa_Card.glb?v=5',
-          setupModel,
-          undefined,
-          (err) => {
-            setStatus('Failed to load GLB model: ' + (err.message || 'unknown error'));
-          }
-        );
+    // Запасные пути: сначала локально в GitHub Pages, потом через CDN самого GitHub-репо
+    const modelSources = [
+      './Noah_Card.glb',
+      'https://cdn.jsdelivr.net/gh/hihihahakomori/BadOmens-card@main/Noah_Card.glb',
+      'https://raw.githubusercontent.com/hihihahakomori/BadOmens-card/main/Noah_Card.glb',
+      './Noa_Card.glb'
+    ];
+
+    function tryLoadModel(index) {
+      if (index >= modelSources.length) {
+        setStatus('Failed to load GLB model from all sources. Check that Noah_Card.glb exists in repository root.');
+        return;
       }
-    );
+      const url = modelSources[index];
+      setStatus(`Loading model (${index + 1}/${modelSources.length})...`);
+      loader.load(
+        url,
+        setupModel,
+        undefined,
+        (err) => {
+          console.warn('Model source failed:', url, err);
+          tryLoadModel(index + 1);
+        }
+      );
+    }
+
+    tryLoadModel(0);
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
