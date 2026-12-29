@@ -389,7 +389,6 @@
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
 
-      // grab-and-drag: тянем карту за курсором
       const delta = new THREE.Vector3()
         .addScaledVector(right, -dxPx * worldPerPixel)
         .addScaledVector(up, dyPx * worldPerPixel);
@@ -397,7 +396,6 @@
       const oldTarget = controls.target.clone();
       const newTarget = oldTarget.clone().add(delta);
 
-      // ограничение: цель не может уйти дальше maxPan от центра
       if (newTarget.length() > maxPan) {
         newTarget.setLength(maxPan);
       }
@@ -414,7 +412,15 @@
       lastInteraction = performance.now();
     }, { passive: false });
 
-    // --- Mouse pan: right button OR Shift + left button ---
+    // --- Unified pointer handling (capture phase) ---
+    // Capture on window fires BEFORE TrackballControls' listeners on the canvas,
+    // so we can stop a second finger / right-button from reaching it and
+    // prevent stale-pointer spin jumps after a pinch.
+    const pointers = new Map();
+    let pinchStartDist = 0;
+    let pinchStartZoom = 0;
+    let lastPinchMid = null;
+
     let panActive = false;
     let panPointerId = null;
     let lastPanX = 0;
@@ -424,49 +430,27 @@
 
     window.addEventListener('pointerdown', (e) => {
       if (e.target !== renderer.domElement) return;
-      const isMousePan = e.pointerType === 'mouse' && (e.button === 2 || (e.button === 0 && e.shiftKey));
-      if (!isMousePan) return;
 
-      panActive = true;
-      panPointerId = e.pointerId;
-      lastPanX = e.clientX;
-      lastPanY = e.clientY;
-      controls.enabled = false;
-      isInteracting = true;
-      lastInteraction = performance.now();
-      e.stopPropagation();
-      e.preventDefault();
-    }, { capture: true });
+      // Mouse: pan with right button or Shift + left button
+      if (e.pointerType === 'mouse') {
+        const isMousePan = e.button === 2 || (e.button === 0 && e.shiftKey);
+        if (isMousePan) {
+          panActive = true;
+          panPointerId = e.pointerId;
+          lastPanX = e.clientX;
+          lastPanY = e.clientY;
+          controls.enabled = false;
+          isInteracting = true;
+          lastInteraction = performance.now();
+          e.stopPropagation();
+          e.preventDefault();
+        }
+        return;
+      }
 
-    window.addEventListener('pointermove', (e) => {
-      if (!panActive || e.pointerId !== panPointerId) return;
-      const dx = e.clientX - lastPanX;
-      const dy = e.clientY - lastPanY;
-      lastPanX = e.clientX;
-      lastPanY = e.clientY;
-      applyPan(dx, dy);
-      lastInteraction = performance.now();
-    });
-
-    function endMousePan(e) {
-      if (!panActive || e.pointerId !== panPointerId) return;
-      panActive = false;
-      panPointerId = null;
-      controls.enabled = true;
-      isInteracting = false;
-      lastInteraction = performance.now();
-    }
-    window.addEventListener('pointerup', endMousePan);
-    window.addEventListener('pointercancel', endMousePan);
-
-    // --- Touch: pinch zoom + two-finger pan ---
-    const pointers = new Map();
-    let pinchStartDist = 0;
-    let pinchStartZoom = 0;
-    let lastPinchMid = null;
-
-    renderer.domElement.addEventListener('pointerdown', (e) => {
+      // Touch
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
       if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         pinchStartDist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -475,10 +459,25 @@
         isPinching = true;
         controls.enabled = false;
         isInteracting = true;
+        lastInteraction = performance.now();
+        // Do NOT let TrackballControls see the second finger
+        e.stopPropagation();
+        e.preventDefault();
       }
-    });
+    }, { capture: true, passive: false });
 
-    renderer.domElement.addEventListener('pointermove', (e) => {
+    window.addEventListener('pointermove', (e) => {
+      // Mouse pan
+      if (panActive && e.pointerId === panPointerId) {
+        const dx = e.clientX - lastPanX;
+        const dy = e.clientY - lastPanY;
+        lastPanX = e.clientX;
+        lastPanY = e.clientY;
+        applyPan(dx, dy);
+        lastInteraction = performance.now();
+        return;
+      }
+
       if (!pointers.has(e.pointerId)) return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -495,22 +494,48 @@
           applyPan(mid.x - lastPinchMid.x, mid.y - lastPinchMid.y);
           lastPinchMid = mid;
         }
+        lastInteraction = performance.now();
       }
     });
 
-    function endPointer(e) {
-      pointers.delete(e.pointerId);
-      if (pointers.size < 2 && isPinching) {
-        isPinching = false;
-        pinchStartDist = 0;
-        lastPinchMid = null;
+    function onPointerEnd(e) {
+      if (panActive && e.pointerId === panPointerId) {
+        panActive = false;
+        panPointerId = null;
         controls.enabled = true;
+        isInteracting = false;
+        lastInteraction = performance.now();
+        return;
+      }
+
+      if (!pointers.has(e.pointerId)) return;
+      pointers.delete(e.pointerId);
+
+      if (isPinching) {
+        if (pointers.size < 2) {
+          isPinching = false;
+          pinchStartDist = 0;
+          lastPinchMid = null;
+
+          if (pointers.size === 0) {
+            // All fingers up: safe to re-enable rotation — TrackballControls
+            // has no stale pointer state left to apply.
+            controls.enabled = true;
+            isInteracting = false;
+            lastInteraction = performance.now();
+          } else {
+            // One finger still down: keep rotation disabled until it lifts,
+            // otherwise a stale pointer delta causes a spin jump.
+            isInteracting = true;
+          }
+        }
+      } else if (pointers.size === 0) {
         isInteracting = false;
         lastInteraction = performance.now();
       }
     }
-    renderer.domElement.addEventListener('pointerup', endPointer);
-    renderer.domElement.addEventListener('pointercancel', endPointer);
+    window.addEventListener('pointerup', onPointerEnd);
+    window.addEventListener('pointercancel', onPointerEnd);
 
     controls.addEventListener('start', () => {
       isInteracting = true;
@@ -721,7 +746,8 @@
       const fitWidth = fitHeight / camera.aspect;
       const distance = 1.35 * Math.max(fitHeight, fitWidth);
 
-      minDistance = distance * 0.25;
+      // Ближе: было 0.25*distance (4x), стало 0.08*distance (~12.5x)
+      minDistance = distance * 0.08;
       maxDistance = distance * 4;
       targetDistance = distance;
       currentDistance = distance;
@@ -732,7 +758,7 @@
 
       camera.position.set(0, 0, distance);
       camera.lookAt(0, 0, 0);
-      camera.near = distance / 100;
+      camera.near = distance / 200;
       camera.far = distance * 100;
       camera.updateProjectionMatrix();
 
@@ -759,7 +785,7 @@
       }
 
       const now = performance.now();
-      const isIdle = !isInteracting && !isPinching && !panActive && (now - lastInteraction > 500);
+      const isIdle = !isInteracting && !isPinching && !panActive && pointers.size === 0 && (now - lastInteraction > 500);
 
       if (isIdle) {
         pivot.rotation.y += 0.005;
