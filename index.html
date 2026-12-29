@@ -46,13 +46,13 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = 1.05;
     document.body.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0a0b0d);
 
-    // --- Тёмная студия: добавлены боковые панели для контрового блеска ---
+    // --- Тёмная студия: добавлены узкие боковые полосы-ловушки для торца ---
     function createDarkStudioEnvironment(renderer) {
       const envScene = new THREE.Scene();
       envScene.background = new THREE.Color(0x020202);
@@ -73,23 +73,34 @@
         envScene.add(mesh);
       }
 
-      // Ключевой слева-сверху-спереди
-      addSoftbox({ w: 5.5, h: 11, pos: [-8, 6, 8], rgb: [8.0, 8.0, 7.8] });
+      // Ключевой слева-сверху-спереди (немного тише, чем раньше)
+      addSoftbox({ w: 5.5, h: 11, pos: [-8, 6, 8], rgb: [7.0, 7.0, 6.8] });
       // Верхняя длинная полоса
-      addSoftbox({ w: 13, h: 1.6, pos: [0, 10.5, 2], rgb: [5.5, 5.5, 5.4] });
+      addSoftbox({ w: 13, h: 1.6, pos: [0, 10.5, 2], rgb: [5.0, 5.0, 4.9] });
       // Задний-правый контровой
       addSoftbox({ w: 4, h: 9, pos: [9, 3, -6], rgb: [4.0, 4.0, 4.0] });
       // Узкая вертикальная спереди-справа
-      addSoftbox({ w: 1.8, h: 10, pos: [7, 1, 9], rgb: [7.0, 7.0, 6.9] });
-      // Яркий маленький спот — серебряный блик
-      addSoftbox({ w: 1.8, h: 1.8, pos: [4.5, 7.5, 7], rgb: [24, 24, 24] });
+      addSoftbox({ w: 1.8, h: 10, pos: [7, 1, 9], rgb: [6.0, 6.0, 5.9] });
+      // Яркий маленький спот — серебряный блик (чуть тише, чтобы не пересветить)
+      addSoftbox({ w: 1.8, h: 1.8, pos: [4.5, 7.5, 7], rgb: [18, 18, 18] });
 
-      // НОВЫЕ: боковые софтбоксы (слева и справа, чуть сзади) — дают контур по краям
-      addSoftbox({ w: 1.6, h: 12, pos: [-11, 1, -3], rgb: [9.0, 9.0, 8.8] });  // левый контровой
-      addSoftbox({ w: 1.6, h: 12, pos: [11, 1, -3], rgb: [8.0, 8.0, 7.8] });   // правый контровой
-      // НОВЫЕ: боковые заполняющие панели — мягко подсвечивают рёбра с боков
-      addSoftbox({ w: 3.0, h: 10, pos: [-10, 0, 6], rgb: [3.5, 3.5, 3.4] });
-      addSoftbox({ w: 3.0, h: 10, pos: [10, 0, 6], rgb: [3.0, 3.0, 2.9] });
+      // Боковые контровые (были)
+      addSoftbox({ w: 1.6, h: 12, pos: [-11, 1, -3], rgb: [8.0, 8.0, 7.8] });
+      addSoftbox({ w: 1.6, h: 12, pos: [11, 1, -3], rgb: [7.0, 7.0, 6.9] });
+      // Боковые заполняющие (были)
+      addSoftbox({ w: 3.0, h: 10, pos: [-10, 0, 6], rgb: [3.0, 3.0, 2.9] });
+      addSoftbox({ w: 3.0, h: 10, pos: [10, 0, 6], rgb: [2.5, 2.5, 2.4] });
+
+      // НОВЫЕ: узкие вертикальные полосы ровно по бокам на уровне середины карты.
+      // Когда торец проходит мимо ±X, он ловит резкий блик от этих полос.
+      addSoftbox({ w: 0.8, h: 9, pos: [-12.5, 0, 0], rgb: [16, 16, 16] });
+      addSoftbox({ w: 0.8, h: 9, pos: [12.5, 0, 0], rgb: [16, 16, 16] });
+
+      // НОВАЯ: тонкая горизонтальная полоса сверху-сзади — подсветка верхнего торца
+      addSoftbox({ w: 10, h: 0.6, pos: [0, 8.5, -3], rgb: [10, 10, 10] });
+
+      // НОВАЯ: тёплый-нейтральный софтбокс сзади — чтобы задняя сторона (лозы) читалась
+      addSoftbox({ w: 6, h: 9, pos: [-4, 4, -10], rgb: [5.5, 5.5, 5.4] });
 
       const pmrem = new THREE.PMREMGenerator(renderer);
       const envRT = pmrem.fromScene(envScene, 0.025);
@@ -98,29 +109,34 @@
     }
 
     scene.environment = createDarkStudioEnvironment(renderer);
-    scene.environmentIntensity = 0.95; // подняли с 0.7 — общая яркость выше
+    scene.environmentIntensity = 0.85;
 
     // --- Направленные источники ---
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.1);
     keyLight.position.set(5, 6, 8);
     scene.add(keyLight);
 
-    // Верхний контровой (сзади-сверху)
-    const backTopLight = new THREE.DirectionalLight(0xffffff, 1.1);
+    // НОВЫЙ: задний ключевой — освещает чёрную матовую спину с глянцевыми лозами
+    const backKeyLight = new THREE.DirectionalLight(0xffffff, 1.9);
+    backKeyLight.position.set(-2, 5, -9);
+    scene.add(backKeyLight);
+
+    // Верхний контровой сзади
+    const backTopLight = new THREE.DirectionalLight(0xffffff, 0.95);
     backTopLight.position.set(0, 6, -8);
     scene.add(backTopLight);
 
-    // Боковые контровые — вытягивают края и блики на фольге сбоку
-    const leftRimLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    // Боковые контровые — тянут контур и торец
+    const leftRimLight = new THREE.DirectionalLight(0xffffff, 1.5);
     leftRimLight.position.set(-9, 2, -3);
     scene.add(leftRimLight);
 
-    const rightRimLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    const rightRimLight = new THREE.DirectionalLight(0xffffff, 1.5);
     rightRimLight.position.set(9, 2, -3);
     scene.add(rightRimLight);
 
-    // Мягкое заполнение спереди-снизу — чтобы тени не проваливались
-    const fillLight = new THREE.DirectionalLight(0xffffff, 0.45);
+    // Мягкое заполнение спереди-снизу
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.35);
     fillLight.position.set(-4, -2, 6);
     scene.add(fillLight);
 
@@ -374,16 +390,19 @@
             }
           }
 
-          // Серебро ярче
+          const matName = (m.name || '').toLowerCase();
+          const isEdge = /silver|edge|торц/i.test(matName);
+
+          // Серебряный торец — сильнее отражает, чтобы блик был ярче
           if ('envMapIntensity' in m) {
-            m.envMapIntensity = 3.2;
+            m.envMapIntensity = isEdge ? 4.0 : 3.2;
           }
 
-          // Лак/clearcoat звонче
+          // Лак/clearcoat (лак на лозах и лице) — звонче
           if ('clearcoat' in m && m.clearcoat > 0) {
-            m.clearcoat = Math.max(m.clearcoat, 0.9);
-            m.clearcoatRoughness = Math.min(m.clearcoatRoughness, 0.1);
-            m.envMapIntensity = Math.max(m.envMapIntensity || 1, 3.2);
+            m.clearcoat = Math.max(m.clearcoat, 0.95);
+            m.clearcoatRoughness = Math.min(m.clearcoatRoughness, 0.08);
+            m.envMapIntensity = Math.max(m.envMapIntensity || 1, isEdge ? 4.0 : 3.2);
           }
 
           if (m.normalMap && m.normalScale) {
