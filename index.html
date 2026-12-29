@@ -45,6 +45,30 @@
       pointer-events: none;
     }
 
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      z-index: 60;
+      background: rgba(20, 24, 30, 0.92);
+      border: 1px solid rgba(79, 209, 197, 0.45);
+      color: #e5e7eb;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+      white-space: nowrap;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
     #ui-panel {
       position: fixed;
       top: 16px;
@@ -65,9 +89,7 @@
       transition: opacity 0.2s ease;
       touch-action: manipulation;
     }
-    #ui-panel.collapsed .panel-body {
-      display: none;
-    }
+    #ui-panel.collapsed .panel-body { display: none; }
     .panel-header {
       display: flex;
       align-items: center;
@@ -89,24 +111,11 @@
       line-height: 1;
       padding: 2px 6px;
       border-radius: 6px;
-      transition: background 0.15s, color 0.15s;
       touch-action: manipulation;
     }
-    .collapse-btn:hover {
-      background: rgba(255, 255, 255, 0.1);
-      color: #ffffff;
-    }
-    .panel-body {
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .control-row {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
+    .collapse-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+    .panel-body { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+    .control-row { display: flex; flex-direction: column; gap: 5px; }
     .control-label {
       display: flex;
       justify-content: space-between;
@@ -151,10 +160,7 @@
       box-shadow: 0 0 6px rgba(79, 209, 197, 0.65);
       cursor: pointer;
     }
-    .button-row {
-      display: flex;
-      gap: 8px;
-    }
+    .button-row { display: flex; gap: 8px; }
     .reset-btn {
       margin-top: 2px;
       padding: 7px 10px;
@@ -165,22 +171,30 @@
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
       touch-action: manipulation;
     }
-    .button-row .reset-btn {
-      flex: 1;
-      margin-top: 0;
-    }
+    .button-row .reset-btn { flex: 1; margin-top: 0; }
     .reset-btn:hover {
       background: rgba(79, 209, 197, 0.16);
       border-color: rgba(79, 209, 197, 0.45);
+    }
+    .share-btn {
+      width: 100%;
+      margin-top: 0;
+      background: rgba(79, 209, 197, 0.14);
+      border-color: rgba(79, 209, 197, 0.4);
+      color: #ccfbf1;
+    }
+    .share-btn:hover {
+      background: rgba(79, 209, 197, 0.26);
+      border-color: rgba(79, 209, 197, 0.65);
     }
   </style>
 </head>
 <body>
 
   <div id="status-overlay">Loading 3D engine...</div>
+  <div id="toast"></div>
 
   <div id="ui-panel">
     <div class="panel-header">
@@ -209,6 +223,8 @@
         <button id="reset-view-btn" class="reset-btn">Reset View</button>
       </div>
 
+      <button id="share-btn" class="reset-btn share-btn">Share View</button>
+
       <div class="control-row">
         <div class="control-label">
           <span>Rotation Speed</span>
@@ -221,6 +237,9 @@
 
   <script type="module">
     const statusEl = document.getElementById('status-overlay');
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
+
     function setStatus(text) {
       if (text) {
         statusEl.style.display = 'flex';
@@ -228,6 +247,15 @@
       } else {
         statusEl.style.display = 'none';
       }
+    }
+
+    function showToast(text) {
+      toastEl.textContent = text;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('show');
+      }, 2200);
     }
 
     function hasWebGL2() {
@@ -254,7 +282,6 @@
       });
     }
 
-    // CDN order: jsDelivr -> unpkg -> esm.sh (с таймаутом, чтобы не висеть на заблокированном)
     async function loadThreeStack() {
       const sources = [
         {
@@ -268,12 +295,6 @@
           three: 'https://unpkg.com/three@0.170.0/build/three.module.js',
           gltf: 'https://unpkg.com/three@0.170.0/examples/jsm/loaders/GLTFLoader.js?module',
           trackball: 'https://unpkg.com/three@0.170.0/examples/jsm/controls/TrackballControls.js?module'
-        },
-        {
-          name: 'esm.sh',
-          three: 'https://esm.sh/three@0.170.0',
-          gltf: 'https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js?deps=three@0.170.0',
-          trackball: 'https://esm.sh/three@0.170.0/examples/jsm/controls/TrackballControls.js?deps=three@0.170.0'
         }
       ];
 
@@ -281,11 +302,10 @@
       for (const s of sources) {
         try {
           setStatus(`Loading 3D engine (${s.name})...`);
-          const res = await withTimeout(
+          const [THREE, gltfMod, tbMod] = await withTimeout(
             Promise.all([import(s.three), import(s.gltf), import(s.trackball)]),
-            4000
+            5000
           );
-          const [THREE, gltfMod, tbMod] = res;
           return {
             THREE,
             GLTFLoader: gltfMod.GLTFLoader,
@@ -303,11 +323,13 @@
     try {
       ({ THREE, GLTFLoader, TrackballControls } = await loadThreeStack());
     } catch (e) {
-      setStatus('Failed to load Three.js from all CDNs. Error: ' + (e.message || e));
+      setStatus('Failed to load Three.js. Error: ' + (e.message || e));
       throw e;
     }
 
     setStatus('Loading model...');
+
+    const urlParams = new URLSearchParams(window.location.search);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -402,11 +424,14 @@
     const speedVal = document.getElementById('speed-val');
     const resetBtn = document.getElementById('reset-btn');
     const resetViewBtn = document.getElementById('reset-view-btn');
+    const shareBtn = document.getElementById('share-btn');
 
     collapseBtn.addEventListener('click', () => {
       panel.classList.toggle('collapsed');
       collapseBtn.textContent = panel.classList.contains('collapsed') ? '+' : '–';
     });
+
+    let currentLightAngle = 0;
 
     function applyExposure(value) {
       renderer.toneMappingExposure = value;
@@ -414,6 +439,7 @@
     }
 
     function applyLightAngle(deg) {
+      currentLightAngle = deg;
       const rad = THREE.MathUtils.degToRad(deg);
       lightRig.rotation.y = rad;
       if ('environmentRotation' in scene) {
@@ -438,18 +464,6 @@
       applyExposure(1.0);
       applyLightAngle(0);
       applyRotationSpeed(1.0);
-    });
-
-    resetViewBtn.addEventListener('click', () => {
-      controls.target.set(0, 0, 0);
-      camera.position.set(0, 0, defaultDistance);
-      camera.up.set(0, 1, 0);
-      camera.lookAt(0, 0, 0);
-      targetDistance = defaultDistance;
-      currentDistance = defaultDistance;
-      pivot.rotation.set(0, 0.12, 0);
-      controls.update();
-      lastInteraction = performance.now();
     });
 
     const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.01, 1000);
@@ -483,6 +497,108 @@
 
     const TOUCH_ROTATE_SENSITIVITY = 0.006;
     const WORLD_Y = new THREE.Vector3(0, 1, 0);
+
+    resetViewBtn.addEventListener('click', () => {
+      controls.target.set(0, 0, 0);
+      camera.position.set(0, 0, defaultDistance);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(0, 0, 0);
+      targetDistance = defaultDistance;
+      currentDistance = defaultDistance;
+      pivot.rotation.set(0, 0.12, 0);
+      controls.update();
+      lastInteraction = performance.now();
+    });
+
+    // --- Apply initial state from URL if present ---
+    if (urlParams.has('e')) {
+      const v = parseFloat(urlParams.get('e'));
+      if (Number.isFinite(v)) {
+        const clamped = Math.min(1.8, Math.max(0.5, v));
+        exposureSlider.value = clamped.toFixed(2);
+        applyExposure(clamped);
+      }
+    }
+    if (urlParams.has('l')) {
+      const v = parseFloat(urlParams.get('l'));
+      if (Number.isFinite(v)) {
+        const clamped = Math.min(180, Math.max(-180, v));
+        lightSlider.value = String(Math.round(clamped));
+        applyLightAngle(clamped);
+      }
+    }
+    if (urlParams.has('s')) {
+      const v = parseFloat(urlParams.get('s'));
+      if (Number.isFinite(v)) {
+        const clamped = Math.min(3, Math.max(0, v));
+        speedSlider.value = clamped.toFixed(1);
+        applyRotationSpeed(clamped);
+      }
+    }
+
+    function buildShareUrl() {
+      const url = new URL(window.location.href);
+      url.search = '';
+      url.searchParams.set('e', renderer.toneMappingExposure.toFixed(2));
+      url.searchParams.set('l', Math.round(currentLightAngle).toString());
+      url.searchParams.set('s', autoRotateSpeedMultiplier.toFixed(1));
+
+      const p = pivot.quaternion;
+      url.searchParams.set('p', [p.x, p.y, p.z, p.w].map(n => n.toFixed(3)).join(','));
+      url.searchParams.set('c', [camera.position.x, camera.position.y, camera.position.z].map(n => n.toFixed(3)).join(','));
+      url.searchParams.set('t', [controls.target.x, controls.target.y, controls.target.z].map(n => n.toFixed(3)).join(','));
+      url.searchParams.set('u', [camera.up.x, camera.up.y, camera.up.z].map(n => n.toFixed(3)).join(','));
+
+      return url.toString();
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    }
+
+    shareBtn.addEventListener('click', async () => {
+      const shareUrl = buildShareUrl();
+      const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+      if (isMobile && navigator.share) {
+        try {
+          await navigator.share({
+            title: 'Bad Omens — Noah Card',
+            text: '3D Noah Card',
+            url: shareUrl
+          });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+
+      const ok = await copyText(shareUrl);
+      if (ok) {
+        showToast('Link copied to clipboard');
+        shareBtn.textContent = 'Copied ✓';
+        setTimeout(() => { shareBtn.textContent = 'Share View'; }, 1800);
+      } else {
+        showToast('Could not copy link');
+      }
+    });
 
     function rotateCardByPixels(dxPx, dyPx) {
       const yaw = dxPx * TOUCH_ROTATE_SENSITIVITY;
@@ -907,38 +1023,54 @@
       camera.updateProjectionMatrix();
 
       controls.target.set(0, 0, 0);
-      controls.update();
-
       pivot.rotation.set(0, 0.12, 0);
-    }
 
-    // Запасные пути: сначала локально в GitHub Pages, потом через CDN самого GitHub-репо
-    const modelSources = [
-      './Noah_Card.glb',
-      'https://cdn.jsdelivr.net/gh/hihihahakomori/BadOmens-card@main/Noah_Card.glb',
-      'https://raw.githubusercontent.com/hihihahakomori/BadOmens-card/main/Noah_Card.glb',
-      './Noah_Card.glb'
-    ];
+      // Restore shared camera / pivot state if present in URL
+      if (urlParams.has('c') && urlParams.has('t')) {
+        const cArr = urlParams.get('c').split(',').map(Number);
+        const tArr = urlParams.get('t').split(',').map(Number);
 
-    function tryLoadModel(index) {
-      if (index >= modelSources.length) {
-        setStatus('Failed to load GLB model from all sources. Check that Noah_Card.glb exists in repository root.');
-        return;
-      }
-      const url = modelSources[index];
-      setStatus(`Loading model (${index + 1}/${modelSources.length})...`);
-      loader.load(
-        url,
-        setupModel,
-        undefined,
-        (err) => {
-          console.warn('Model source failed:', url, err);
-          tryLoadModel(index + 1);
+        if (cArr.length === 3 && cArr.every(Number.isFinite) &&
+            tArr.length === 3 && tArr.every(Number.isFinite)) {
+          controls.target.fromArray(tArr);
+          camera.position.fromArray(cArr);
+
+          if (urlParams.has('u')) {
+            const uArr = urlParams.get('u').split(',').map(Number);
+            if (uArr.length === 3 && uArr.every(Number.isFinite)) {
+              camera.up.fromArray(uArr).normalize();
+            }
+          }
+
+          camera.lookAt(controls.target);
+
+          const dist = camera.position.distanceTo(controls.target);
+          if (dist > 0.001) {
+            currentDistance = dist;
+            targetDistance = clampDistance(dist);
+          }
         }
-      );
+      }
+
+      if (urlParams.has('p')) {
+        const pArr = urlParams.get('p').split(',').map(Number);
+        if (pArr.length === 4 && pArr.every(Number.isFinite)) {
+          pivot.quaternion.fromArray(pArr).normalize();
+        }
+      }
+
+      controls.update();
     }
 
-    tryLoadModel(0);
+    loader.load(
+      './Noah_Card.glb?v=7',
+      setupModel,
+      undefined,
+      (err) => {
+        console.error('Model load error:', err);
+        setStatus('Failed to load ./Noah_Card.glb. Check that the file exists in repository root and is not empty.');
+      }
+    );
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
